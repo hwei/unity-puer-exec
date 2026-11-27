@@ -37,28 +37,28 @@ Agent 自行启动 Editor、编写代码、处理编译错误、解除阻塞对�
 
 ### 与同类方案对比
 
-| 能力 | unity-puer-exec | [Unity CLI](https://unity.com/blog/meet-the-unity-cli)（官方） | [unity-cli-loop](https://github.com/hatayama/unity-cli-loop) | [UniCli](https://github.com/yucchiy/UniCli) | [Puerts Agent](https://github.com/Tencent/puerts)（Puerts.AI） |
+| 能力 | unity-puer-exec | [Unity CLI](https://discussions.unity.com/t/the-unity-cli-1-0-is-here/1742101)（官方） | [unity-cli-loop](https://github.com/hatayama/unity-cli-loop) | [UniCli](https://github.com/yucchiy/UniCli) | [Puerts Agent](https://github.com/Tencent/puerts)（Puerts.AI） |
 |---|:-:|:-:|:-:|:-:|:-:|
 | CLI 自主启动并恢复 Editor | 是 | 部分（`unity open`） | 部分（`uloop launch`） | 否 | 否 |
-| 结构化编译错误重试闭环 | 是 | 否 | 部分（compile + get-logs） | 否 | 否 |
-| 自动解除模态阻塞（Safe Mode 等） | 是 | 否 | 否 | 否 | 否 |
+| 结构化编译诊断 | 是（`exec --refresh-before-exec`） | 是（`unity recompile --format json`；Safe Mode 用 `unity status --format json`） | 部分（compile + get-logs） | 否 | 否 |
+| 自动解除模态阻塞（Safe Mode 等） | 是 | 支持的 Editor 可显式应答弹窗；未见自动解除的文档 | 否 | 否 | 否 |
 | 会话恢复与防重复启动 | 是 | 否 | 基础 | 否 | 否 |
 | 在多个运行中的 Editor 中指定目标 | 是（per-project endpoint） | 是（`--project-path`） | 是（per-project named pipe） | 未见文档 | 未见文档 |
 | Control port 冲突 rollover | 是 | 未见文档 | 不适用（named pipe） | 未见文档 | 未见文档 |
 | 每个 Editor 独立的项目私有 `Editor.log` | 是 | 未见文档 | 未见文档 | 未见文档 | 未见文档 |
-| 处理弹窗不抢焦点 | 是（Safe Mode 例外） | 不处理弹窗 | 不处理弹窗 | 否（reload 后把 Editor 置前） | 不处理弹窗 |
-| 动态代码执行 | JS via PuerTS（解释执行，即时） | C# eval（pipeline 包，实验性） | C# via Roslyn（编译为 DLL） | C# eval | JS via PuerTS |
-| 额外运行时依赖 | 无（自包含 .exe） | 无 | Node.js 22+ + Unity 内置 Roslyn | 无 | 无 |
-| 最低 Unity 版本 | 2022.3 | 6.0 LTS | 2022.3 | 2022.3 | 2022.3 |
-| PlayMode 交互 | 可通过 JS 实现（对象层） | 否 | 是（输入层 + 录制） | 否 | 否 |
-| 截图 / 多模态反馈 | 可通过 JS 实现 | 否 | 是 | 是 | 是 |
+| 处理弹窗不抢焦点 | 是（Safe Mode 例外） | 未见焦点行为的文档 | 不处理弹窗 | 否（reload 后把 Editor 置前） | 不处理弹窗 |
+| 动态代码执行 | JS via PuerTS（解释执行，即时） | C# eval（需 Editor 提供该命令） | C# via Roslyn（编译为 DLL） | C# eval | JS via PuerTS |
+| 额外运行时依赖 | 无（自包含 .exe） | 无 | [V3](https://github.com/hatayama/unity-cli-loop/blob/main/Packages/src/Documentation%7E/whats-new-v3.md) 使用原生 CLI；仅 V2 项目需要 Node.js 22+；C# 编译使用 Unity 内置 Roslyn | 无 | 无 |
+| 最低 Unity 版本 | 2022.3 | 6.0（Pipeline） | 2022.3 | 2022.3 | 2022.3 |
+| PlayMode 交互 | 可通过 JS 实现（对象层） | 可控制 Play Mode；游戏内交互可通过项目命令实现 | 是（输入层 + 录制） | 否 | 否 |
+| 截图 / 多模态反馈 | 可通过 JS 实现 | 是（Editor 提供 `unity command capture screenshot` 时） | 是 | 是 | 是 |
 
 关于 PlayMode 交互：`unity-puer-exec` 刻意不提供专门的输入模拟 API。`exec` 脚本可以在 Editor 处于 PlayMode 时执行，并通过共享的 C#/Unity 对象图直接驱动 UI——定位控件 GameObject、触发其事件、读取结果状态。对 agent 驱动的 UI 验证来说，这通常已经足以替代输入模拟。它不做的是在输入设备层注入事件（因此读取 input system 本身的代码路径不会被覆盖），也不做会话录制回放。控件树遍历与事件调用约定是框架相关的技术，应放进项目本地的 skill，而不是 CLI 本身。
 
 与最接近替代方案的关键差异：
 
 - **vs unity-cli-loop**：其 `execute-dynamic-code` 通过 Unity 内置 Roslyn（`csc.dll` / `Microsoft.CodeAnalysis.CSharp.dll`）将 C# 编译为 DLL，并维护一个热的编译器工作进程——每次执行成本更高，活动部件更多。`unity-puer-exec` 通过 PuerTS 解释执行 JavaScript，无编译步骤。对于已经使用 PuerTS 的项目，依赖 footprint 显著更小：无需 Roslyn 路径解析、无编译器进程管理、无 Node.js 运行时。
-- **vs Unity CLI（官方）**：方向正确，但连接运行中 Editor 的 `com.unity.pipeline` 包仍为实验性，且要求 Unity 6.0 LTS+。可以用 `--project-path` 在多个 Editor 中指定目标，但尚无编译错误闭环、阻塞恢复，也不隔离并行 Editor。
+- **vs Unity CLI（官方）**：Unity CLI 和 `com.unity.pipeline` 已结束 Beta。Unity 6 及以上版本安装 Pipeline 后，`unity recompile --format json` 可从可连接的 Editor 返回结构化诊断。如果 Editor 冷启动进入 Safe Mode、未能加载 Pipeline，可改用 [`unity status --format json`](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/integration-advanced.md#recovering-from-safe-mode) 从 Editor 日志读取诊断。[`unity command editor dialog`](https://docs.unity.com/en-us/unity-cli/release-notes/2026/november) 可在提供自身端点且支持该命令的 Editor 版本中查看和应答弹窗。`unity-puer-exec` 面向 Unity 2022.3 及以上版本，为每个 checkout 启动并驱动各自的 Editor，使用项目独立日志。它的目标是让 Agent 收到一条指令后完成编译、修复和验证，不必反复由人接手 Editor。
 - **vs [MCP for Unity](https://github.com/CoplayDev/unity-mcp) 等 MCP server**：其多实例支持是指一个 MCP server 路由到多个由人打开的 Editor（`set_active_instance`），不负责启动 Editor、解除阻塞，也不隔离各 Editor 的日志和焦点。
 - **vs UniCli / Puerts Agent**：两者都要求人类预先打开 Editor，均不管理会话、编译错误或模态阻塞。
 

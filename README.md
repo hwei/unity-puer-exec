@@ -37,28 +37,28 @@ The human describes the intent and reviews the result. Everything in between bel
 
 ### How it compares
 
-| Capability | unity-puer-exec | [Unity CLI](https://unity.com/blog/meet-the-unity-cli) (official) | [unity-cli-loop](https://github.com/hatayama/unity-cli-loop) | [UniCli](https://github.com/yucchiy/UniCli) | [Puerts Agent](https://github.com/Tencent/puerts) (Puerts.AI) |
+| Capability | unity-puer-exec | [Unity CLI](https://discussions.unity.com/t/the-unity-cli-1-0-is-here/1742101) (official) | [unity-cli-loop](https://github.com/hatayama/unity-cli-loop) | [UniCli](https://github.com/yucchiy/UniCli) | [Puerts Agent](https://github.com/Tencent/puerts) (Puerts.AI) |
 |---|:-:|:-:|:-:|:-:|:-:|
 | CLI launches & recovers Editor autonomously | Yes | Partial (`unity open`) | Partial (`uloop launch`) | No | No |
-| Structured compile-error retry loop | Yes | No | Partial (compile + get-logs) | No | No |
-| Auto-dismiss modal blockers (Safe Mode, etc.) | Yes | No | No | No | No |
+| Structured compilation diagnostics | Yes (`exec --refresh-before-exec`) | Yes (`unity recompile --format json`; Safe Mode: `unity status --format json`) | Partial (compile + get-logs) | No | No |
+| Auto-dismiss modal blockers (Safe Mode, etc.) | Yes | Dialogs can be answered explicitly on supported Editors; automatic dismissal not documented | No | No | No |
 | Session recovery & duplicate-launch prevention | Yes | No | Basic | No | No |
 | Target one of several running Editors | Yes (per-project endpoint) | Yes (`--project-path`) | Yes (per-project named pipe) | Not documented | Not documented |
 | Control-port collision rollover | Yes | Not documented | N/A (named pipe) | Not documented | Not documented |
 | Project-private `Editor.log` per Editor | Yes | Not documented | Not documented | Not documented | Not documented |
-| Dialog handling without stealing focus | Yes (Safe Mode excepted) | No dialog handling | No dialog handling | No (brings Editor to front after reload) | No dialog handling |
-| Dynamic code execution | JS via PuerTS (interpreted, instant) | C# eval (pipeline package, experimental) | C# via Roslyn (compiles to DLL) | C# eval | JS via PuerTS |
-| Extra runtime dependency | None (self-contained .exe) | None | Node.js 22+ + Unity-bundled Roslyn | None | None |
-| Minimum Unity version | 2022.3 | 6.0 LTS | 2022.3 | 2022.3 | 2022.3 |
-| PlayMode interaction | Via JS (object-level) | No | Yes (input-layer + recording) | No | No |
-| Screenshot / multimodal feedback | Via JS | No | Yes | Yes | Yes |
+| Dialog handling without stealing focus | Yes (Safe Mode excepted) | Focus behavior not documented | No dialog handling | No (brings Editor to front after reload) | No dialog handling |
+| Dynamic code execution | JS via PuerTS (interpreted, instant) | C# eval (where exposed by the Editor) | C# via Roslyn (compiles to DLL) | C# eval | JS via PuerTS |
+| Extra runtime dependency | None (self-contained .exe) | None | Native CLI in [V3](https://github.com/hatayama/unity-cli-loop/blob/main/Packages/src/Documentation%7E/whats-new-v3.md); Node.js 22+ for V2 projects; Unity-bundled Roslyn for C# compilation | None | None |
+| Minimum Unity version | 2022.3 | 6.0 (Pipeline) | 2022.3 | 2022.3 | 2022.3 |
+| PlayMode interaction | Via JS (object-level) | Play Mode control; in-game interaction via project commands | Yes (input-layer + recording) | No | No |
+| Screenshot / multimodal feedback | Via JS | Yes (`unity command capture screenshot`, where available) | Yes | Yes | Yes |
 
 On PlayMode interaction: `unity-puer-exec` ships no dedicated input API — by design. `exec` scripts do run while the Editor is in PlayMode, and they can drive the UI directly through the shared C#/Unity object graph: locate the widget GameObject, invoke its event, read the resulting state. For agent-driven UI verification that usually replaces input simulation entirely. What it does not do is inject events at the input-device layer (so code paths that read the input system itself are not exercised) or record and replay a session. Widget-tree traversal and event conventions are framework-specific, so they belong in a project-local skill rather than in the CLI.
 
 Key differences vs the closest alternatives:
 
 - **vs unity-cli-loop**: Its `execute-dynamic-code` compiles C# to a DLL through Unity-bundled Roslyn (`csc.dll` / `Microsoft.CodeAnalysis.CSharp.dll`) with a warm compiler worker process — heavier per-execution cost and more moving parts. `unity-puer-exec` interprets JavaScript through PuerTS with no compilation step. For projects already on PuerTS, the dependency footprint is dramatically smaller: no Roslyn resolution, no compiler process management, no Node.js runtime.
-- **vs Unity CLI (official)**: Right direction, but the `com.unity.pipeline` package that connects to a running Editor is still experimental and requires Unity 6.0 LTS+. It can target one of several Editors with `--project-path`, but has no compile-error loop, no blocker recovery, and no isolation between parallel Editors yet.
+- **vs Unity CLI (official)**: Unity CLI and `com.unity.pipeline` are out of beta. With Pipeline on Unity 6 or later, `unity recompile --format json` returns structured diagnostics from a reachable Editor. If the Editor starts in Safe Mode and Pipeline cannot load, [`unity status --format json`](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/integration-advanced.md#recovering-from-safe-mode) reads diagnostics from the Editor log instead. [`unity command editor dialog`](https://docs.unity.com/en-us/unity-cli/release-notes/2026/november) can inspect and answer dialogs on supported Editor versions with an Editor-owned endpoint. `unity-puer-exec` targets Unity 2022.3 and later and is designed to launch and drive each checkout's Editor with a project-private log. The workflow goal is one agent instruction followed by compilation, fixes, and verification, without repeated manual handoffs at the Editor.
 - **vs MCP servers such as [MCP for Unity](https://github.com/CoplayDev/unity-mcp)**: Multi-instance support there means routing one MCP server to several human-opened Editors (`set_active_instance`). It does not launch Editors, resolve blockers, or isolate their logs and focus.
 - **vs UniCli / Puerts Agent**: Both require a human-opened Editor. Neither manages sessions, compile errors, or modal blockers.
 
